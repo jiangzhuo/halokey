@@ -228,6 +228,13 @@ pub fn parse_version(frame: &[u8]) -> Result<Version, Error> {
     if !(is_firmware_version_reply(frame) || is_dongle_version_reply(frame)) {
         return Err(Error::InvalidFrame);
     }
+    // [CONFIRMED fw 4.6.3] 完整回复的版本号在帧偏移 10–12：
+    // 接收器 `06 02 03 11 41 00 00 16 28 00 04 06 03 …`，
+    // 本体 `81 04 04 11 41 00 00 28 28 01 04 06 03 …`（vibekey-elements 读同样的偏移）。
+    // 第一个非零字节是 `0x41`，下面的启发式会把它读成 65.0.0，所以只对短帧保留。
+    if frame.len() >= 13 && frame[10] != 0 {
+        return Ok(Version(frame[10], frame[11], frame[12]));
+    }
     let payload = &frame[4..];
     let start = payload
         .iter()
@@ -336,6 +343,21 @@ mod tests {
             parse_version(&[0x81, 1, 2, 0x11, 4, 4, 2]),
             Err(Error::InvalidFrame)
         );
+    }
+
+    #[test]
+    fn full_version_replies_from_fw_4_6_3() {
+        // 真机回复（接收器与本体均为 4.6.3）。
+        let receiver = [
+            0x06, 0x02, 0x03, 0x11, 0x41, 0x00, 0x00, 0x16, 0x28, 0x00, 0x04, 0x06, 0x03, 0x26,
+            0x09, 0x29, 0x09, 0x10,
+        ];
+        let key_unit = [
+            0x81, 0x04, 0x04, 0x11, 0x41, 0x00, 0x00, 0x28, 0x28, 0x01, 0x04, 0x06, 0x03, 0x26,
+            0x09, 0x29, 0x09, 0x10,
+        ];
+        assert_eq!(parse_version(&receiver).unwrap(), Version(4, 6, 3));
+        assert_eq!(parse_version(&key_unit).unwrap(), Version(4, 6, 3));
     }
 }
 
